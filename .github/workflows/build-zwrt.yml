@@ -112,6 +112,46 @@ jobs:
           cd zwrt
           make defconfig
 
+      - name: Smart clean
+        run: |
+          REPO_DIR="$GITHUB_WORKSPACE/zwrt"
+          CONFIG_FILE="$REPO_DIR/.config"
+          HASH_FILE="$REPO_DIR/tmp/.last_config.md5"
+
+          if [ -z "$REPO_DIR" ] || [ ! -d "$REPO_DIR" ] || [ ! -f "$REPO_DIR/include/toplevel.mk" ]; then
+              echo "错误：源码目录 '$REPO_DIR' 不存在或不是有效的编译目录，脚本已安全退出！"
+              exit 1
+          fi
+
+          # 1. 清理 dl 根目录下的残缺/空文件及下载锁
+          [ -d "$REPO_DIR/dl" ] && find "$REPO_DIR/dl" -maxdepth 1 -type f -size -1024c -exec rm -fv {} +
+          [ -d "$REPO_DIR/tmp" ] && rm -f "$REPO_DIR/tmp/."*.flock
+
+          # 2. 自动检测 .config 是否变化
+          CURRENT_HASH=$(md5sum "$CONFIG_FILE" 2>/dev/null | awk '{print $1}')
+          LAST_HASH=$(cat "$HASH_FILE" 2>/dev/null)
+
+          if [ "$CURRENT_HASH" != "$LAST_HASH" ]; then
+              echo "检测到 .config 配置已变更，自动执行深度缓存清理（保留工具链与内核）..."
+              rm -rf "$REPO_DIR/staging_dir/target-"*
+              if [ -d "$REPO_DIR/build_dir" ]; then
+                  find "$REPO_DIR/build_dir/target-"* -maxdepth 2 -mindepth 2 ! -name "linux-*" -exec rm -rf {} + 2>/dev/null || true
+              fi
+              mkdir -p "$REPO_DIR/tmp"
+              echo "$CURRENT_HASH" > "$HASH_FILE"
+          else
+              echo "配置未变更，仅执行中断残留清理..."
+              if [ -d "$REPO_DIR/build_dir" ]; then
+                  find "$REPO_DIR/build_dir/target-"* -maxdepth 2 -mindepth 2 ! -name "linux-*" ! -exec test -e "{}/.built" \; -exec rm -rf {} + 2>/dev/null || true
+                  rm -rf "$REPO_DIR/build_dir/target-"*/root-*
+              fi
+          fi
+
+          # 3. 清理 0 字节的空包/固件
+          [ -d "$REPO_DIR/bin" ] && find "$REPO_DIR/bin" -type f \( -name "*.apk" -o -name "*.ipk" -o -name "*.bin" \) -size 0 -exec rm -fv {} +
+
+          echo "清理完成！"
+
       - name: Download sources
         working-directory: zwrt
         run: |
@@ -152,3 +192,4 @@ jobs:
             - Source: `fxfall/ZWRT@master` (`${{ steps.zwrt.outputs.sha }}`)
             - Config: `${{ inputs.config_file || 'configs/my.config' }}`
           files: release/*
+
