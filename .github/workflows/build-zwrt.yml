@@ -189,6 +189,23 @@ jobs:
           fi
           ls -lh release/
 
+      - name: Add versioned images for fwupdate
+        shell: bash
+        run: |
+          (
+            set -eu
+            cd release
+            rev=$(tr -d '\r\n' < version.buildinfo)
+            [[ $rev =~ ^r[1-9][0-9]*(\+[0-9]+)?-[0-9a-f]+$ ]] || exit 1
+            for model in sk-d840n sk-d847n; do
+              src="zwrt-zte-zx279133-skyworth_${model}-squashfs-sysupgrade.bin"
+              dst="${src%.bin}-$rev.bin"
+              test -s "$src"
+              cp "$src" "$dst"
+              sha256sum "$dst" >> sha256sums
+            done
+          )
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
